@@ -1,82 +1,67 @@
-# Everything For Linux
+EVERYTHING FOR LINUX
+====================
 
-A fast, keyboard-driven file search for your whole Linux system, inspired by Everything on Windows. Built with `fd`, `fzf` and `kitty`.
+A fast, keyboard-driven file search utility for Linux inspired by
+Voidtools' Everything -- powered by fd, fzf, and kitty.
 
-## Features
 
-- Search every file and folder on your system
-- Image previews in the terminal
-- File details: size, type, dates, permissions, owner
-- Vim-style command mode
-- Multi-select with `Tab`
+REQUIREMENTS
+------------
+The installer automatically installs these packages on Fedora (dnf),
+Debian/Ubuntu (apt), Arch (pacman), and openSUSE (zypper):
 
-## Requirements
+  - kitty
+  - fzf (0.58.0 or newer)
+  - fd (fd-find)
+  - file
+  - xdg-utils
+  - nautilus (optional, required for :d)
 
-- Linux with GNOME (other desktops need a manual shortcut)
-- `kitty`, `fzf` 0.58+, `fd`, `file`, `xdg-utils` (the installer handles these)
-- `nautilus` for the `:d` command
-- Package manager: `dnf`, `apt`, `pacman` or `zypper`
 
-## Install
+INSTALLATION
+------------
+Note: Run as your normal user, NOT with sudo.
 
-```bash
-git clone https://github.com/khan-debug/<repo-name>.git
-cd <repo-name>
-bash install.sh              # shortcut: Super+F
-bash install.sh '<Super>e'   # or choose your own
-```
+1. Remote (One-Line Install, No Clone Required)
+   Downloads the required files into a temporary directory, installs
+   them, and cleans up automatically when finished:
 
-Run it as your normal user, not with `sudo`.
+   curl -fsSL https://raw.githubusercontent.com/khan-debug/Eveything-For-Linux/main/install.sh | bash
 
-## Usage
+   To use a custom GNOME shortcut (default is <Super>f):
 
-Press `Super+F` and start typing.
+   curl -fsSL https://raw.githubusercontent.com/khan-debug/Eveything-For-Linux/main/install.sh | bash -s -- "<Super>space"
 
-| Key | Action |
-|---|---|
-| `Enter` | Open the file or folder |
-| `Tab` | Select multiple items |
-| `Esc` | Switch between search and command mode |
-| `Esc` then `q` | Close |
-| `Esc` then `→` | Search inside the selected folder |
-| `Esc` then `←` | Go up to the parent folder |
+2. Local (From Cloned Repo)
 
-### Commands
+   git clone https://github.com/khan-debug/Eveything-For-Linux.git
+   cd Eveything-For-Linux
+   chmod +x install.sh
+   ./install.sh
 
-Press `Esc`, type a command, then press `Enter`.
 
-| Command | Action |
-|---|---|
-| `:d` | Show in Files |
-| `:c` | Open in code editor |
-| `:mv <dir>` | Move to folder |
-| `:cp <dir>` | Copy to folder |
-| `:link <dir>` | Create a symlink in folder |
-| `:q` | Quit |
+WHAT GETS INSTALLED
+-------------------
+  - App & Icon:     ~/.local/bin/Everything/ (everything and logo.png)
+  - CLI Symlink:    ~/.local/bin/everything
+  - Desktop Entry:  ~/.local/share/applications/everything.desktop
+  - GNOME Shortcut: Bound to <Super>f (or your custom keybinding)
 
-`mv` and `cp` do not overwrite existing files.
 
-### Search syntax
+USAGE
+-----
+  - Press Super + F (or launch "Everything" from your application menu).
+  - Or run "everything" from a terminal (if ~/.local/bin is in your PATH).
 
-| Query | Matches |
-|---|---|
-| `.pdf$` | Files ending in `.pdf` |
-| `'report` | Exact text `report` |
-| `/Documents/ .py$` | Python files under Documents |
-| `!node_modules` | Excludes matches |
+Non-GNOME users:
+  Bind your preferred keyboard shortcut manually to:
+  ~/.local/bin/Everything/everything
 
-## Configuration
 
-Edit `~/.local/bin/everything`:
+UNINSTALL
+---------
+  rm -rf ~/.local/bin/Everything ~/.local/bin/everything ~/.local/share/applications/everything.desktop
+  update-desktop-database ~/.local/share/applications 2>/dev/null || true
 
-- **Editor:** change `EDITOR_CMD=` (use a GUI editor such as `zed` or `code`)
-- **Window size:** change `initial_window_width` and `initial_window_height`
-- **Excluded folders:** edit the `--exclude` options in the `--list` section
-
-## Uninstall
-
-```bash
-rm ~/.local/bin/everything
-```
-
-Then delete the shortcut in Settings → Keyboard → Custom Shortcuts.
+On GNOME, remove the "Everything For Linux" shortcut under:
+  Settings -> Keyboard -> Keyboard Shortcuts -> Custom Shortcuts

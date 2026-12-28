@@ -2,7 +2,7 @@
 # Everything For Linux - installer (GNOME)
 set -euo pipefail
 
-REPO_SLUG="YOUR_USER/YOUR_REPO"
+REPO_SLUG="khan-debug/Eveything-For-Linux"
 BRANCH="main"
 RAW_BASE="https://raw.githubusercontent.com/$REPO_SLUG/$BRANCH"
 
