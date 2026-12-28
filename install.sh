@@ -2,9 +2,10 @@
 # Everything For Linux - installer (GNOME)
 set -euo pipefail
 
-REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
-SRC="$REPO_DIR/everything"
-LOGO="$REPO_DIR/logo.png"
+REPO_SLUG="YOUR_USER/YOUR_REPO"
+BRANCH="main"
+RAW_BASE="https://raw.githubusercontent.com/$REPO_SLUG/$BRANCH"
+
 APP_DIR="$HOME/.local/bin/Everything"
 BIN_LINK="$HOME/.local/bin/everything"
 DESKTOP_DIR="$HOME/.local/share/applications"
@@ -13,8 +14,30 @@ KEY="${1:-<Super>f}"
 die() { echo "Error: $*" >&2; exit 1; }
 
 [ "$EUID" -ne 0 ] || die "run as your normal user, not with sudo"
-[ -f "$SRC" ] || die "'everything' not found next to install.sh"
-[ -f "$LOGO" ] || die "'logo.png' not found next to install.sh"
+
+# Determine source directory: local repo if files exist, otherwise download to temp dir
+TMP_DIR=""
+cleanup() {
+    if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
+        rm -rf "$TMP_DIR"
+    fi
+}
+trap cleanup EXIT INT TERM
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-}")" 2>/dev/null && pwd || true)"
+if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/everything" ] && [ -f "$SCRIPT_DIR/logo.png" ]; then
+    SRC_DIR="$SCRIPT_DIR"
+else
+    echo "==> Downloading Everything For Linux files..."
+    command -v curl >/dev/null || die "curl is required for remote installation"
+    TMP_DIR="$(mktemp -d)"
+    curl -fsSL "$RAW_BASE/everything" -o "$TMP_DIR/everything" || die "failed to download 'everything'"
+    curl -fsSL "$RAW_BASE/logo.png" -o "$TMP_DIR/logo.png" || die "failed to download 'logo.png'"
+    SRC_DIR="$TMP_DIR"
+fi
+
+SRC="$SRC_DIR/everything"
+LOGO="$SRC_DIR/logo.png"
 
 echo "==> Installing dependencies"
 if   command -v dnf     >/dev/null; then sudo dnf install -y kitty fzf fd-find file xdg-utils
