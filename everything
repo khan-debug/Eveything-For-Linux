@@ -4,7 +4,82 @@ export SELF="$(realpath "$0")"
 EDITOR_CMD=zed
 
 run() { setsid -f "$@" >/dev/null 2>&1; }
+HINT='esc: command  |  esc ?: all shortcuts'
 back() { printf 'enable-search+change-prompt(> )+%schange-query:%s' "$1" "$(cat "$STATE")"; }
+tilde() { local p="$1"; [[ "$p" == "$HOME"* ]] && p="~${p#"$HOME"}"; printf '%s' "$p"; }
+# leave destination picking and go back to the normal list
+end_pick() {
+    rm -f "$STATE.op" "$STATE.files"
+    back "change-header($HINT)+reload(\"\$SELF\" --list)+transform-border-label(\"\$SELF\" --label)+deselect-all+"
+}
+# cp / mv / ln: remember the sources, then search folders only
+start_pick() { # op, selection file
+    printf '%s' "$1" > "$STATE.op"
+    cp "$2" "$STATE.files"
+    rm -f "$STATE.msg"
+    echo 'deselect-all+reload("$SELF" --list)+enable-search+change-prompt(to> )+change-header(pick a folder  |  enter: run  |  esc: cancel)+clear-query+first+transform-border-label("$SELF" --label)'
+}
+# run the job in a small pane at the bottom (sudo asks for its password there)
+pane() {
+    local p=(kitten @ launch --type=window --location=hsplit)
+    "${p[@]}" --bias=32 "$SELF" --job "$STATE" "$KITTY_WINDOW_ID" >/dev/null 2>&1 ||
+        "${p[@]}" "$SELF" --job "$STATE" "$KITTY_WINDOW_ID" >/dev/null 2>&1
+}
+
+job() { # state prefix, main window id
+    local state="$1" main="$2" op dest f ans msg use=() need=0 files=() flags=()
+    { read -r op; read -r dest; mapfile -t files; } < "$state.job"
+    rm -f "$state.job"
+    files=("${files[@]%/}")
+
+    case "$op" in
+        rm) flags=(rm -rf --one-file-system) ;;
+        cp) flags=(cp -r) ;;
+        mv) flags=(mv) ;;
+        ln) flags=(ln -s) ;;
+    esac
+
+    for f in "${files[@]}"; do
+        if [ "$op" = rm ]; then
+            # never delete /, top-level folders, /usr/*, or a home folder
+            case "$(dirname "$f")" in
+                /|/usr|/home) msg="refused: $f is a protected path" ;;
+            esac
+            [[ "$f" == "" || "$f" == "$HOME" ]] && msg="refused: protected path"
+        elif [ -e "$dest/${f##*/}" ] || [ -L "$dest/${f##*/}" ]; then
+            msg="$(tilde "$dest/${f##*/}") already exists"
+        fi
+        [[ "$op" == rm || "$op" == mv ]] && [ ! -w "$(dirname "$f")" ] && need=1
+    done
+    [ "$op" != rm ] && [ ! -w "$dest" ] && need=1
+
+    if [ -z "${msg:-}" ] && [ "$op" = rm ]; then
+        printf '\n  \e[1;31mDelete permanently\e[0m (%d item(s))\n' "${#files[@]}"
+        printf '   %s\n' "${files[@]:0:4}"
+        (( ${#files[@]} > 4 )) && echo "   ... and $(( ${#files[@]} - 4 )) more"
+        read -r -p "  Are you sure? [y/N] " ans
+        [[ "$ans" =~ ^[Yy] ]] || msg="cancelled"
+    fi
+
+    if [ -z "${msg:-}" ]; then
+        if (( need )); then
+            printf '\n  Needs root: %s\n' "$op"
+            if sudo -p "  Password: " -v; then use=(sudo -n); else msg="sudo failed"; fi
+        fi
+    fi
+
+    if [ -z "${msg:-}" ]; then
+        printf '  Working...\n'
+        if [ "$op" = rm ]; then
+            "${use[@]}" "${flags[@]}" -- "${files[@]}"
+        else
+            "${use[@]}" "${flags[@]}" -- "${files[@]}" "$dest"/
+        fi && msg="$op done" || { msg="$op failed"; read -r -p "  Press Enter " _; }
+    fi
+
+    printf '%s' "$msg" > "$state.msg"
+    kitten @ send-text --match "id:$main" '\x0c' >/dev/null 2>&1
+}
 goto() {
     printf '%s' "$1" > "$SCOPE"
     echo 'reload("$SELF" --list)+transform-border-label("$SELF" --label)+enable-search+change-prompt(> )+clear-query+first'
@@ -14,13 +89,73 @@ idle() { [ "$FZF_PROMPT" = ": " ] && [[ "$FZF_QUERY" == "" || "$FZF_QUERY" == ":
 
 case "$1" in
 --list)
+    if [ -f "$STATE.op" ]; then
+        # folders only, home first
+        echo "$HOME/"
+        fd --type d --hidden --exclude .git --exclude .snapshots . "$HOME" 2>/dev/null
+        fd --type d --hidden --exclude .git --exclude .snapshots --exclude /proc --exclude /sys \
+            --exclude /dev --exclude /run --exclude "$HOME" . / 2>/dev/null
+        exit
+    fi
     dir="$(cat "$SCOPE")"
     skip=(--exclude .git --exclude .snapshots)
     [ "$dir" = / ] && skip+=(--exclude /proc --exclude /sys --exclude /dev --exclude /run)
     fd . "$dir" --hidden "${skip[@]}" 2>/dev/null
     exit ;;
 --label)
-    echo " everything: $(cat "$SCOPE") "
+    if [ -f "$STATE.op" ]; then
+        mapfile -t files < "$STATE.files"
+        src="${files[0]%/}"; dest="${2%/}"
+        cmd="$(cat "$STATE.op")"
+        case "$cmd" in ln) cmd="ln -s" ;; cp) cmd="cp -r" ;; esac
+        more=""; (( ${#files[@]} > 1 )) && more=" (+$(( ${#files[@]} - 1 )) more)"
+        if [ ! -d "$2" ]; then echo " $cmd $(tilde "$src")$more ... "
+        elif [ -n "$more" ]; then echo " $cmd $(tilde "$src")$more $(tilde "$dest")/ "
+        else echo " $cmd $(tilde "$src") $(tilde "$dest/${src##*/}") "
+        fi
+    elif [ -f "$STATE.msg" ]; then echo " $(cat "$STATE.msg") "
+    else echo " everything: $(cat "$SCOPE") "
+    fi
+    exit ;;
+--job)
+    job "$2" "$3"; exit ;;
+--help)
+    cat <<'HELP'
+SHORTCUTS
+
+Search mode
+  enter     open
+  tab       select several
+  esc       command mode
+  ctrl-c    quit
+
+Command mode (after esc)
+  d  enter  show in Files
+  c  enter  open in editor
+  cp space  copy: pick folder
+  mv space  move: pick folder
+  ln space  symlink: pick folder
+  rm enter  delete (asks first)
+  →         search inside folder
+  ←         go up
+  ?         this guide
+  q         quit
+  esc       back to search
+
+Picking a folder
+  type      filter folders
+  enter     run the command
+  esc       cancel
+HELP
+    exit ;;
+--space)
+    cmd="${FZF_QUERY#:}"
+    if [ "$FZF_PROMPT" = ": " ] && [[ "$cmd" =~ ^(cp|mv|ln)$ ]]; then start_pick "$cmd" "$2"
+    else echo 'put( )'
+    fi
+    exit ;;
+--help-key)
+    if idle; then echo 'preview("$SELF" --help)'; else echo 'put(?)'; fi
     exit ;;
 --right)
     target="$(head -n1 "$2")"
@@ -54,35 +189,42 @@ case "$1" in
     fi
     exit ;;
 --esc)
-    if [ "$FZF_PROMPT" = ": " ]; then back ""
-    else printf '%s' "$FZF_QUERY" > "$STATE"; echo 'disable-search+clear-query+change-prompt(: )'
+    if [ -f "$STATE.op" ]; then end_pick
+    elif [ "$FZF_PROMPT" = ": " ]; then back "refresh-preview+"
+    else
+        printf '%s' "$FZF_QUERY" > "$STATE"; rm -f "$STATE.msg"
+        echo 'disable-search+clear-query+change-prompt(: )+transform-border-label("$SELF" --label)'
     fi
     exit ;;
 --q)
     if idle; then echo abort; else echo 'put(q)'; fi
     exit ;;
 --enter)
+    if [ -f "$STATE.op" ]; then
+        dest="$(head -n1 "$2")"
+        [ -n "$dest" ] || exit 0
+        [ "$dest" = / ] || dest="${dest%/}"
+        { cat "$STATE.op"; echo; echo "$dest"; cat "$STATE.files"; } > "$STATE.job"
+        pane || echo "could not open the bottom pane" > "$STATE.msg"
+        end_pick
+        exit
+    fi
     if [ "$FZF_PROMPT" != ": " ]; then
         run xdg-open "$(head -n1 "$2")"; exit
     fi
     mapfile -t files < "$3"
     files=("${files[@]%/}")
-    read -r cmd dest <<< "${FZF_QUERY#:}"
-    dest="${dest/#\~/$HOME}"
     act=""
+    cmd="${FZF_QUERY//[: ]/}"
     case "$cmd" in
     d) run nautilus --select "${files[0]}" ;;
     c) run "$EDITOR_CMD" "${files[@]}" ;;
     q) echo abort; exit ;;
-    mv|cp|link)
-        if [ -n "$dest" ] && mkdir -p "$dest" 2>/dev/null &&
-            case "$cmd" in
-                mv)   mv -n -- "${files[@]}" "$dest"/ ;;
-                cp)   cp -rn -- "${files[@]}" "$dest"/ ;;
-                link) ln -s -- "${files[@]}" "$dest"/ ;;
-            esac 2>/dev/null
-        then act="change-header($cmd done)+reload(\"$SELF\" --list)+"
-        else act="change-header($cmd failed)+"
+    cp|mv|ln) start_pick "$cmd" "$3"; exit ;;
+    rm)
+        if [ -s "$3" ]; then
+            { echo rm; echo; cat "$3"; } > "$STATE.job"
+            pane || act="change-header(could not open the bottom pane)+"
         fi ;;
     esac
     back "$act"
@@ -90,21 +232,27 @@ case "$1" in
 --run) ;;
 *)
     exec kitty --class everything -o remember_window_size=no \
-        -o initial_window_width=1163 -o initial_window_height=638 "$SELF" --run ;;
+        -o initial_window_width=1163 -o initial_window_height=638 \
+        -o allow_remote_control=socket-only -o listen_on=unix:@everything \
+        -o enabled_layouts=splits "$SELF" --run ;;
 esac
 
 cd "$HOME"
 export STATE="${XDG_RUNTIME_DIR:-/tmp}/everything.$$"
-export SCOPE="$STATE.scope"
-trap 'rm -f "$STATE" "$SCOPE"' EXIT
+export SCOPE="$STATE.scope" HINT
+trap 'rm -f "$STATE" "$STATE".{scope,op,files,job,msg}' EXIT
 printf '/' > "$SCOPE"
 
 "$SELF" --list |
 fzf -m --scheme=path --layout=reverse-list --prompt='> ' \
     --border=rounded --border-label=' everything: / ' --input-border --list-border \
-    --header='esc: command | then → enter folder, ← go up, q quit' \
+    --header="$HINT" \
     --preview='"$SELF" --preview {}' --preview-window=right,50%,border-rounded \
     --bind='enter:transform:"$SELF" --enter {f} {+f}' \
+    --bind='space:transform:"$SELF" --space {+f}' \
+    --bind='?:transform:"$SELF" --help-key' \
+    --bind='focus,result:transform-border-label("$SELF" --label {})' \
+    --bind='ctrl-l:deselect-all+reload("$SELF" --list)+transform-border-label("$SELF" --label)+refresh-preview' \
     --bind='esc:transform:"$SELF" --esc' \
     --bind='q:transform:"$SELF" --q' \
     --bind='right:transform:"$SELF" --right {f}' \
