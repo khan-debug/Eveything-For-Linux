@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+export PATH="$HOME/.local/bin:$PATH" SHELL=/bin/bash
+export SELF="$(realpath "$0")"
+EDITOR_CMD=zed
+
+run() { setsid -f "$@" >/dev/null 2>&1; }
+back() { printf 'enable-search+change-prompt(> )+%schange-query:%s' "$1" "$(cat "$STATE")"; }
+
+case "$1" in
+--list)
+    fd . / --hidden --exclude /proc --exclude /sys --exclude /dev --exclude /run --exclude .git --exclude .snapshots 2>/dev/null
+    exit ;;
+--preview)
+    f="$2"
+    case "${f,,}" in
+    *.jpg|*.jpeg|*.png|*.webp|*.gif)
+        kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no \
+            --place="${FZF_PREVIEW_COLUMNS}x$((FZF_PREVIEW_LINES-6))@0x0" "$f" |
+            sed '$d' | sed $'$s/$/\e[m/'
+        echo ;;
+    esac
+    stat -c $'Modified: %y\nCreated:  %w\nPerms:    %A\nOwner:    %U' "$f" | sed 's/\.[0-9]* +.*//'
+    if [ -d "$f" ]; then
+        echo "Items:    $(ls -A "$f" | wc -l)"; echo; ls -A "$f" | head -50
+    else
+        echo "Size:     $(du -h "$f" | cut -f1)"
+        echo "Type:     $(file -b "$f")"
+        file -b --mime "$f" | grep -q '^text/' && { echo; head -50 "$f"; }
+    fi
+    exit ;;
+--esc)
+    if [ "$FZF_PROMPT" = ": " ]; then back ""
+    else printf '%s' "$FZF_QUERY" > "$STATE"; echo 'disable-search+clear-query+change-prompt(: )'
+    fi
+    exit ;;
+--q)
+    if [ "$FZF_PROMPT" = ": " ] && [[ "$FZF_QUERY" == "" || "$FZF_QUERY" == ":" ]]; then echo abort
+    else echo 'put(q)'
+    fi
+    exit ;;
+--enter)
+    if [ "$FZF_PROMPT" != ": " ]; then
+        run xdg-open "$(head -n1 "$2")"; exit
+    fi
+    mapfile -t files < "$3"
+    files=("${files[@]%/}")
+    read -r cmd dest <<< "${FZF_QUERY#:}"
+    dest="${dest/#\~/$HOME}"
+    act=""
+    case "$cmd" in
+    d) run nautilus --select "${files[0]}" ;;
+    c) run "$EDITOR_CMD" "${files[@]}" ;;
+    q) echo abort; exit ;;
+    mv|cp|link)
+        if [ -n "$dest" ] && mkdir -p "$dest" 2>/dev/null &&
+            case "$cmd" in
+                mv)   mv -n -- "${files[@]}" "$dest"/ ;;
+                cp)   cp -rn -- "${files[@]}" "$dest"/ ;;
+                link) ln -s -- "${files[@]}" "$dest"/ ;;
+            esac 2>/dev/null
+        then act="change-header($cmd done)+reload(\"$SELF\" --list)+"
+        else act="change-header($cmd failed)+"
+        fi ;;
+    esac
+    back "$act"
+    exit ;;
+--run) ;;
+*)
+    exec kitty --class everything -o remember_window_size=no \
+        -o initial_window_width=930 -o initial_window_height=510 "$SELF" --run ;;
+esac
+
+cd "$HOME"
+export STATE="${XDG_RUNTIME_DIR:-/tmp}/everything.$$"
+trap 'rm -f "$STATE"' EXIT
+
+"$SELF" --list |
+fzf -m --scheme=path --layout=reverse-list --prompt='> ' \
+    --border=rounded --border-label=' everything ' --input-border --list-border \
+    --header='tab: select | esc: command | :d :c :mv :cp :link | esc q: quit' \
+    --preview='"$SELF" --preview {}' --preview-window=right,50%,border-rounded \
+    --bind='enter:transform:"$SELF" --enter {f} {+f}' \
+    --bind='esc:transform:"$SELF" --esc' \
+    --bind='q:transform:"$SELF" --q'
