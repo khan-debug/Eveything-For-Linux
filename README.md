@@ -1,4 +1,4 @@
-## Everything For Linux
+# Everything For Linux
 
 A fast, keyboard-driven file search for your whole Linux system, inspired by Everything on Windows. Built with `fd`, `fzf` and `kitty`.
 
@@ -38,6 +38,8 @@ Press `Super+F` and start typing.
 | `Tab` | Select multiple items |
 | `Esc` | Switch between search and command mode |
 | `Esc` then `q` | Close |
+| `Esc` then `→` | Search inside the selected folder |
+| `Esc` then `←` | Go up to the parent folder |
 
 ### Commands
 
@@ -77,4 +79,4 @@ Edit `~/.local/bin/everything`:
 rm ~/.local/bin/everything
 ```
 
-Then delete the shortcut in Settings → Keyboard → Custom Shortcuts. Eveything-For-Linux
+Then delete the shortcut in Settings → Keyboard → Custom Shortcuts.
