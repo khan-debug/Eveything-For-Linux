@@ -5,10 +5,35 @@ EDITOR_CMD=zed
 
 run() { setsid -f "$@" >/dev/null 2>&1; }
 back() { printf 'enable-search+change-prompt(> )+%schange-query:%s' "$1" "$(cat "$STATE")"; }
+goto() {
+    printf '%s' "$1" > "$SCOPE"
+    echo 'reload("$SELF" --list)+transform-border-label("$SELF" --label)+enable-search+change-prompt(> )+clear-query+first'
+}
+# command mode with nothing typed yet
+idle() { [ "$FZF_PROMPT" = ": " ] && [[ "$FZF_QUERY" == "" || "$FZF_QUERY" == ":" ]]; }
 
 case "$1" in
 --list)
-    fd . / --hidden --exclude /proc --exclude /sys --exclude /dev --exclude /run --exclude .git --exclude .snapshots 2>/dev/null
+    dir="$(cat "$SCOPE")"
+    skip=(--exclude .git --exclude .snapshots)
+    [ "$dir" = / ] && skip+=(--exclude /proc --exclude /sys --exclude /dev --exclude /run)
+    fd . "$dir" --hidden "${skip[@]}" 2>/dev/null
+    exit ;;
+--label)
+    echo " everything: $(cat "$SCOPE") "
+    exit ;;
+--right)
+    target="$(head -n1 "$2")"
+    if idle && [ -d "$target" ]; then
+        target="${target%/}"
+        goto "${target:-/}"
+    else echo forward-char
+    fi
+    exit ;;
+--left)
+    if idle; then goto "$(dirname "$(cat "$SCOPE")")"
+    else echo backward-char
+    fi
     exit ;;
 --preview)
     f="$2"
@@ -34,9 +59,7 @@ case "$1" in
     fi
     exit ;;
 --q)
-    if [ "$FZF_PROMPT" = ": " ] && [[ "$FZF_QUERY" == "" || "$FZF_QUERY" == ":" ]]; then echo abort
-    else echo 'put(q)'
-    fi
+    if idle; then echo abort; else echo 'put(q)'; fi
     exit ;;
 --enter)
     if [ "$FZF_PROMPT" != ": " ]; then
@@ -67,18 +90,22 @@ case "$1" in
 --run) ;;
 *)
     exec kitty --class everything -o remember_window_size=no \
-        -o initial_window_width=930 -o initial_window_height=510 "$SELF" --run ;;
+        -o initial_window_width=1163 -o initial_window_height=638 "$SELF" --run ;;
 esac
 
 cd "$HOME"
 export STATE="${XDG_RUNTIME_DIR:-/tmp}/everything.$$"
-trap 'rm -f "$STATE"' EXIT
+export SCOPE="$STATE.scope"
+trap 'rm -f "$STATE" "$SCOPE"' EXIT
+printf '/' > "$SCOPE"
 
 "$SELF" --list |
 fzf -m --scheme=path --layout=reverse-list --prompt='> ' \
-    --border=rounded --border-label=' everything ' --input-border --list-border \
-    --header='tab: select | esc: command | :d :c :mv :cp :link | esc q: quit' \
+    --border=rounded --border-label=' everything: / ' --input-border --list-border \
+    --header='esc: command | then → enter folder, ← go up, q quit' \
     --preview='"$SELF" --preview {}' --preview-window=right,50%,border-rounded \
     --bind='enter:transform:"$SELF" --enter {f} {+f}' \
     --bind='esc:transform:"$SELF" --esc' \
-    --bind='q:transform:"$SELF" --q'
+    --bind='q:transform:"$SELF" --q' \
+    --bind='right:transform:"$SELF" --right {f}' \
+    --bind='left:transform:"$SELF" --left'
