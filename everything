@@ -6,6 +6,13 @@ EDITOR_CMD=zed
 run() { setsid -f "$@" >/dev/null 2>&1; }
 HINT='esc: command  |  esc ?: all shortcuts'
 back() { printf 'enable-search+change-prompt(> )+%schange-query:%s' "$1" "$(cat "$STATE")"; }
+# the folder itself, or the folder holding a file
+dir_of() { if [ -d "${1:-/}" ]; then echo "${1:-/}"; else dirname "$1"; fi; }
+# new terminal window in a folder, optionally running a program
+term() {
+    local dir="$1"; shift
+    run env SHELL="$(getent passwd "$(id -un)" | cut -d: -f7)" kitty --directory "$dir" "$@"
+}
 tilde() { local p="$1"; [[ "$p" == "$HOME"* ]] && p="~${p#"$HOME"}"; printf '%s' "$p"; }
 # leave destination picking and go back to the normal list
 end_pick() {
@@ -98,6 +105,8 @@ case "$1" in
         exit
     fi
     dir="$(cat "$SCOPE")"
+    # list the current folder first, so commands can act on it
+    [ "$dir" != / ] && echo "$dir/"
     skip=(--exclude .git --exclude .snapshots)
     [ "$dir" = / ] && skip+=(--exclude /proc --exclude /sys --exclude /dev --exclude /run)
     fd . "$dir" --hidden "${skip[@]}" 2>/dev/null
@@ -132,6 +141,9 @@ Search mode
 Command mode (after esc)
   d  enter  show in Files
   c  enter  open in editor
+  t  enter  terminal here
+  lg enter  lazygit
+  nvim enter  neovim
   cp space  copy: pick folder
   mv space  move: pick folder
   ln space  symlink: pick folder
@@ -217,7 +229,20 @@ HELP
     act=""
     cmd="${FZF_QUERY//[: ]/}"
     case "$cmd" in
-    d) run nautilus --select "${files[0]}" ;;
+    d)  target="${files[0]:-/}"
+        if [ -d "$target" ]; then run nautilus "$target"
+        else run nautilus --select "$target"
+        fi ;;
+    t)  term "$(dir_of "${files[0]}")" ;;
+    lg) if command -v lazygit >/dev/null; then term "$(dir_of "${files[0]}")" lazygit
+        else act="change-header(lazygit is not installed)+"
+        fi ;;
+    nvim)
+        target="${files[0]:-/}"
+        if ! command -v nvim >/dev/null; then act="change-header(neovim is not installed)+"
+        elif [ -d "$target" ]; then term "$target" nvim .
+        else term "$(dirname "$target")" nvim "$target"
+        fi ;;
     c) run "$EDITOR_CMD" "${files[@]}" ;;
     q) echo abort; exit ;;
     cp|mv|ln) start_pick "$cmd" "$3"; exit ;;
